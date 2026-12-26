@@ -1,0 +1,107 @@
+name: Android Release
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Android APK and publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript check
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Validate Expo project configuration
+        run: npx expo config --json >/dev/null
+
+      - name: Install EAS CLI
+        run: npm install -g eas-cli@latest
+
+      - name: Build Android APK with EAS
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          eas build -p android --profile preview --non-interactive --wait
+
+      - name: Resolve EAS build ID
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        id: build_id
+        run: |
+          BUILD_ID=""
+          for i in $(seq 1 30); do
+            BUILD_ID="$(eas build:list -p android --status finished --git-commit-hash "${GITHUB_SHA}" --json --limit 1 2>/dev/null \
+              | jq -r '.[0].buildId // empty')"
+            if [ -n "${BUILD_ID}" ] && [ "${BUILD_ID}" != "null" ]; then
+              break
+            fi
+            sleep 10
+          done
+          echo "build_id=${BUILD_ID}" >> "${GITHUB_OUTPUT}"
+          test -n "${BUILD_ID}"
+
+      - name: Download APK artifact
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          eas build:download --build-id "${{ steps.build_id.outputs.build_id }}" -p android --non-interactive
+
+      - name: Stage APK as XO.apk
+        run: |
+          APK_FILE="$(find . -maxdepth 4 -name '*.apk' -type f | head -1)"
+          test -n "${APK_FILE}"
+          cp "${APK_FILE}" XO.apk
+
+      - name: Validate APK
+        run: |
+          test -s XO.apk
+          echo "APK size: $(stat -c %s XO.apk) bytes"
+
+      - name: Write release notes
+        id: notes
+        run: |
+          {
+            echo "## XO Android Build #${{ github.run_number }}"
+            echo ""
+            echo "**Project:** XO"
+            echo "**Build number:** ${{ github.run_number }}"
+            echo "**Git commit:** ${{ github.sha }}"
+            echo "**Source branch:** ${{ github.ref }}"
+            echo "**Build date:** $(date -u +'%Y-%m-%d %H:%M:%S UTC')"
+            echo "**Android package ID:** com.belly.xo"
+            echo "**Application version:** 1.0.0"
+            echo ""
+            echo "This release contains an installable Android APK (`XO.apk`) built with Expo EAS Build."
+          } > release-notes.md
+          echo "notes_path=release-notes.md" >> "${GITHUB_OUTPUT}"
+
+      - name: Create GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "xo-build-${{ github.run_number }}-${{ github.run_attempt }}" \
+            XO.apk \
+            --title "XO Android Build #${{ github.run_number }}" \
+            --notes-file release-notes.md \
+            --repo "${{ github.repository }}"
