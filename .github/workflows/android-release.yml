@@ -20,7 +20,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
@@ -41,42 +41,64 @@ jobs:
       - name: Build Android APK with EAS
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        id: eas_build
         run: |
-          eas build -p android --profile preview --non-interactive --wait
-
-      - name: Resolve EAS build ID
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        id: build_id
-        run: |
-          BUILD_ID=""
-          for i in $(seq 1 30); do
-            BUILD_ID="$(eas build:list -p android --status finished --git-commit-hash "${GITHUB_SHA}" --json --limit 1 2>/dev/null \
-              | jq -r '.[0].buildId // empty')"
-            if [ -n "${BUILD_ID}" ] && [ "${BUILD_ID}" != "null" ]; then
-              break
-            fi
-            sleep 10
-          done
-          echo "build_id=${BUILD_ID}" >> "${GITHUB_OUTPUT}"
-          test -n "${BUILD_ID}"
+          set -euo pipefail
+          echo "::group::EAS Build (android, preview profile)"
+          # Capture the build ID directly from the build invocation.
+          # With --json --wait, eas CLI emits the finished build object(s) on stdout
+          # (field: "id") and streams build logs to stderr. This avoids a second,
+          # error-prone lookup via "eas build:list".
+          BUILD_JSON="$(eas build -p android --profile preview --non-interactive --wait --json)"
+          BUILD_ID="$(printf '%s' "$BUILD_JSON" | jq -r '.[0].id // empty')"
+          BUILD_STATUS="$(printf '%s' "$BUILD_JSON" | jq -r '.[0].status // empty')"
+          if [ -z "$BUILD_ID" ] || [ "$BUILD_ID" = "null" ]; then
+            echo "::error::EAS build did not return a build ID (build creation or completion failed)."
+            exit 1
+          fi
+          if [ "$BUILD_STATUS" != "FINISHED" ]; then
+            echo "::error::EAS build $BUILD_ID did not finish successfully (status: $BUILD_STATUS)."
+            exit 1
+          fi
+          echo "build_id=$BUILD_ID" >> "$GITHUB_OUTPUT"
+          echo "build_status=$BUILD_STATUS" >> "$GITHUB_OUTPUT"
+          echo "::notice::EAS build $BUILD_ID finished with status $BUILD_STATUS"
+          echo "::endgroup::"
 
       - name: Download APK artifact
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
-          eas build:download --build-id "${{ steps.build_id.outputs.build_id }}" -p android --non-interactive
-
-      - name: Stage APK as XO.apk
-        run: |
-          APK_FILE="$(find . -maxdepth 4 -name '*.apk' -type f | head -1)"
-          test -n "${APK_FILE}"
-          cp "${APK_FILE}" XO.apk
+          set -euo pipefail
+          BUILD_ID="${{ steps.eas_build.outputs.build_id }}"
+          if [ -z "$BUILD_ID" ] || [ "$BUILD_ID" = "null" ]; then
+            echo "::error::No EAS build ID available; cannot download APK."
+            exit 1
+          fi
+          echo "::group::Downloading APK for build $BUILD_ID"
+          # eas build:download stores the artifact in the EAS cache dir and prints
+          # the on-disk path (field: "path") when --json is used. We capture that
+          # path instead of guessing with "find . -name '*.apk'".
+          DOWNLOAD_JSON="$(eas build:download --build-id "$BUILD_ID" -p android --non-interactive --json)"
+          APK_PATH="$(printf '%s' "$DOWNLOAD_JSON" | jq -r '.path // empty')"
+          if [ -z "$APK_PATH" ] || [ "$APK_PATH" = "null" ] || [ ! -f "$APK_PATH" ]; then
+            echo "::error::EAS build:download did not return a valid APK path."
+            exit 1
+          fi
+          cp "$APK_PATH" XO.apk
+          echo "::notice::APK staged at XO.apk"
+          echo "::endgroup::"
 
       - name: Validate APK
         run: |
-          test -s XO.apk
-          echo "APK size: $(stat -c %s XO.apk) bytes"
+          set -euo pipefail
+          test -f XO.apk || { echo "::error::XO.apk is missing."; exit 1; }
+          test -s XO.apk || { echo "::error::XO.apk is empty."; exit 1; }
+          APK_SIZE="$(stat -c %s XO.apk)"
+          echo "APK size: $APK_SIZE bytes"
+          # APKs are ZIP archives; verify the file type before publishing.
+          file -b XO.apk | grep -qi "Zip\|archive" || { echo "::error::XO.apk is not a valid APK archive."; exit 1; }
+          echo "APK validation passed."
 
       - name: Write release notes
         id: notes
@@ -94,7 +116,7 @@ jobs:
             echo ""
             echo "This release contains an installable Android APK (`XO.apk`) built with Expo EAS Build."
           } > release-notes.md
-          echo "notes_path=release-notes.md" >> "${GITHUB_OUTPUT}"
+          echo "notes_path=release-notes.md" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         env:
