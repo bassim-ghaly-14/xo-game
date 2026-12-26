@@ -79,7 +79,9 @@ jobs:
           # eas build:download stores the artifact in the EAS cache dir and prints
           # the on-disk path (field: "path") when --json is used. We capture that
           # path instead of guessing with "find . -name '*.apk'".
-          DOWNLOAD_JSON="$(eas build:download --build-id "$BUILD_ID" -p android --non-interactive --json)"
+          # --build-id and --platform are mutually exclusive; the platform is
+          # derived from the build itself when --build-id is provided.
+          DOWNLOAD_JSON="$(eas build:download --build-id "$BUILD_ID" --non-interactive --json)"
           APK_PATH="$(printf '%s' "$DOWNLOAD_JSON" | jq -r '.path // empty')"
           if [ -z "$APK_PATH" ] || [ "$APK_PATH" = "null" ] || [ ! -f "$APK_PATH" ]; then
             echo "::error::EAS build:download did not return a valid APK path."
