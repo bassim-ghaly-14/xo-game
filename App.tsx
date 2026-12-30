@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StatusBar, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { Player, count, isMoving, newGame, tap } from './src/engine';
+import { Player, count, isMoving } from './src/engine';
+import { GameController, ControllerState } from './src/game-controller';
 
 const C = { bg: '#0C1330', cell: '#18224A', X: '#3D8BFF', O: '#FF4D62', ink: '#F4F6FF', mute: '#9AA5CE' };
 
@@ -22,29 +23,28 @@ function Pop({ children, pulse }: { children: React.ReactNode; pulse: boolean })
 }
 
 export default function App() {
-  const [g, setG] = useState(newGame);
+  const [controller] = useState(() => new GameController());
+  const [state, setState] = useState<ControllerState>(() => controller.getState());
   const [hint, setHint] = useState('');
+  useEffect(() => controller.subscribe(setState), [controller]);
   const { width, height } = useWindowDimensions();
   const board = Math.min(width - 40, height * 0.52, 420);
   const cell = (board - 20) / 3;
+  const g = state.game;
   const moving = isMoving(g.board);
   const over = g.winner !== null || g.draw;
 
   const press = (i: number) => {
-    const next = tap(g, i);
-    if (next === g) {
-      if (over) return;
-      setHint(!moving ? 'That cell is taken' : g.selected === null ? 'Pick one of your own pieces' : 'Choose an empty cell');
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-      return;
-    }
+    const beforeGame = controller.getState().game;
+    controller.handleCellTap(i);
+    if (controller.getState().game === beforeGame) return;
     setHint('');
-    setG(next);
-    void (next.winner ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success) : Haptics.selectionAsync()).catch(() => {});
+    void (controller.getState().game.winner
+      ? Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      : Haptics.selectionAsync()).catch(() => {});
   };
 
-  const status = g.winner ? `${g.winner} wins!` : g.draw ? 'Draw: position repeated 3 times'
-    : hint || (!moving ? `${g.turn}: place a piece` : g.selected === null ? `${g.turn}: pick a piece` : `${g.turn}: move it anywhere empty`);
+  const status = hint || state.status;
 
   return (
     <View style={s.screen}>
@@ -74,10 +74,27 @@ export default function App() {
           );
         })}
       </View>
-      <Pressable accessibilityRole="button" onPress={() => { setG(newGame()); setHint(''); }}
-        style={({ pressed }) => [s.button, over && { backgroundColor: C.ink }, pressed && { transform: [{ scale: 0.96 }] }]}>
-        <Text style={[s.buttonText, over && { color: C.bg }]}>Restart game</Text>
-      </Pressable>
+      <View style={s.actions}>
+        <View style={s.modes}>
+          {(['2p', 'barwood'] as const).map((mode) => (
+            <Pressable
+              key={mode}
+              accessibilityRole="button"
+              onPress={() => { controller.selectMode(mode); setHint(''); }}
+              style={({ pressed }) => [
+                s.modeButton,
+                state.mode === mode && s.modeButtonActive,
+                pressed && { opacity: 0.7 },
+              ]}>
+              <Text style={s.modeText}>{mode === '2p' ? '2 Players' : 'BARWOOD'}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Pressable accessibilityRole="button" onPress={() => { controller.restart(); setHint(''); }}
+          style={({ pressed }) => [s.button, over && { backgroundColor: C.ink }, pressed && { transform: [{ scale: 0.96 }] }]}>
+          <Text style={[s.buttonText, over && { color: C.bg }]}>Restart game</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -92,6 +109,11 @@ const s = StyleSheet.create({
   status: { color: C.ink, fontSize: 18, fontWeight: '700' },
   board: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   cell: { borderRadius: 20, backgroundColor: C.cell, borderWidth: 3, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  actions: { alignItems: 'center', gap: 10 },
+  modes: { flexDirection: 'row', gap: 8 },
+  modeButton: { paddingVertical: 8, paddingHorizontal: 16, borderRadius: 18, borderWidth: 1, borderColor: C.mute },
+  modeButtonActive: { backgroundColor: C.cell, borderColor: C.ink },
+  modeText: { color: C.ink, fontSize: 14, fontWeight: '700' },
   button: { paddingVertical: 14, paddingHorizontal: 32, borderRadius: 28, borderWidth: 1, borderColor: C.mute },
   buttonText: { color: C.ink, fontSize: 16, fontWeight: '700' },
 });
