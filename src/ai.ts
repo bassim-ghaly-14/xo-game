@@ -17,11 +17,10 @@ interface TTEntry {
 function stateKey(game: Game): string {
   const board = game.board.map((cell) => cell ?? '-').join('');
 
-  const repetitions = Object.entries(game.seen)
-    .map(([key, value]) => `${key}:${Math.min(value, 2)}`)
-    .sort()
-    .join('|');
-
+const repetitions = Object.entries(game.seen)
+  .map(([key, value]) => `${key}:${Math.min(value, 2)}`)
+  .sort((a, b) => a.localeCompare(b))
+  .join('|');
   return `${board}|${game.turn}|${repetitions}`;
 }
 
