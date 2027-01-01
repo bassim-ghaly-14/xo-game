@@ -4,6 +4,8 @@ Offline two-players tic-tac-toe with three pieces each. Player-One starts. Place
 
 Two Players mode gives each turn 14 seconds; running out of time forfeits that turn to the opponent without ending the match. BARWOOD mode is unchanged.
 
+On launch, an animated XO intro leads into a three-step setup for mode selection, player names, and match preview. Restarting a match requires confirmation.
+
 Stack: Expo, React Native, strict TypeScript. Logic: `src/engine.ts`; UI: `App.tsx`; tests: `tests/`.
 
 ## Tech Stack
