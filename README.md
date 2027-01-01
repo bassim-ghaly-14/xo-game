@@ -2,6 +2,8 @@
 
 Offline two-players tic-tac-toe with three pieces each. Player-One starts. Place three pieces, then move one of his pieces to any empty cell per turn. Three in a H/V line or cross line wins. A position repeated three times (same player to move) is a draw.
 
+Two Players mode gives each turn 14 seconds; running out of time forfeits that turn to the opponent without ending the match. BARWOOD mode is unchanged.
+
 Stack: Expo, React Native, strict TypeScript. Logic: `src/engine.ts`; UI: `App.tsx`; tests: `tests/`.
 
 ## Tech Stack
