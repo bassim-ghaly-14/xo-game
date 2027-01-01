@@ -12,6 +12,15 @@ import {
 } from 'react-native';
 import type { GameMode } from '../game-controller';
 import type { Player } from '../engine';
+import {
+  getBarwoodAppearance,
+  getPlayerAppearance,
+  hasModeContrast,
+  isValidCustomization,
+  type GameCustomization,
+  type PlayerAppearance,
+} from './appearance-model';
+import { CustomizationEditor } from './CustomizationEditor';
 import { Mark } from './Mark';
 import {
   isValidPlayerConfiguration,
@@ -25,9 +34,20 @@ interface GameSetupFlowProps {
   stage: SetupStage;
   mode: GameMode;
   names: PlayerNames;
+  customization: GameCustomization;
+  pendingAvatar: { player: Player; uri: string } | null;
   reducedMotion: boolean;
+  customizationNotice: string | null;
+  avatarBusyPlayer: Player | null;
   onSelectMode: (mode: GameMode) => void;
   onChangeName: (player: Player, value: string) => void;
+  onChangeAppearance: (player: Player, appearance: PlayerAppearance) => void;
+  onSelectBoardColor: (color: string) => void;
+  onPickAvatar: (player: Player) => void;
+  onConfirmAvatar: () => void;
+  onCancelPendingAvatar: () => void;
+  onRemoveAvatar: (player: Player) => void;
+  onResetCustomization: () => void;
   onContinue: () => void;
   onBack: () => void;
   onStart: () => void;
@@ -129,16 +149,18 @@ function ModeCard({
 function PlayerNameField({
   player,
   name,
+  appearance,
   onChange,
 }: {
   player: Player;
   name: string;
+  appearance: PlayerAppearance;
   onChange: (value: string) => void;
 }) {
   return (
     <View style={styles.nameField}>
-      <View style={[styles.nameMark, { borderColor: C[player] }]}>
-        <Mark player={player} size={19} />
+      <View style={[styles.nameMark, { borderColor: appearance.color }]}>
+        <Mark player={player} size={19} appearance={appearance} />
       </View>
       <View style={styles.inputColumn}>
         <Text style={styles.fieldLabel}>PLAYER {player}</Text>
@@ -163,9 +185,20 @@ export function GameSetupFlow({
   stage,
   mode,
   names,
+  customization,
+  pendingAvatar,
   reducedMotion,
+  customizationNotice,
+  avatarBusyPlayer,
   onSelectMode,
   onChangeName,
+  onChangeAppearance,
+  onSelectBoardColor,
+  onPickAvatar,
+  onConfirmAvatar,
+  onCancelPendingAvatar,
+  onRemoveAvatar,
+  onResetCustomization,
   onContinue,
   onBack,
   onStart,
@@ -173,7 +206,13 @@ export function GameSetupFlow({
   const { width } = useWindowDimensions();
   const reveal = useRef(new Animated.Value(1)).current;
   const validConfiguration = isValidPlayerConfiguration(mode, names);
-  const stageNumber = stage === 'mode' ? 1 : stage === 'players' ? 2 : 3;
+  const validCustomization = isValidCustomization(customization) &&
+    hasModeContrast(customization, mode);
+  const stageNumber = stage === 'mode'
+    ? 1
+    : stage === 'players'
+      ? 2
+      : stage === 'appearance' ? 3 : 4;
 
   useEffect(() => {
     reveal.stopAnimation();
@@ -222,11 +261,11 @@ export function GameSetupFlow({
             <Text style={{ color: C.O }}>O</Text>
             <Text style={styles.brandSuffix}> / MATCH SETUP</Text>
           </Text>
-          <Text style={styles.stepCount}>0{stageNumber} / 03</Text>
+          <Text style={styles.stepCount}>0{stageNumber} / 04</Text>
         </View>
 
-        <View style={styles.progressTrack} accessibilityLabel={`Setup step ${stageNumber} of 3`}>
-          {[1, 2, 3].map((step) => (
+        <View style={styles.progressTrack} accessibilityLabel={`Setup step ${stageNumber} of 4`}>
+          {[1, 2, 3, 4].map((step) => (
             <View
               key={step}
               style={[
@@ -236,6 +275,12 @@ export function GameSetupFlow({
             />
           ))}
         </View>
+
+        {customizationNotice !== null && stage !== 'appearance' && (
+          <Text accessibilityLiveRegion="polite" style={styles.validation}>
+            {customizationNotice}
+          </Text>
+        )}
 
         {stage === 'mode' && (
           <>
@@ -275,18 +320,29 @@ export function GameSetupFlow({
               <PlayerNameField
                 player="X"
                 name={names.X}
+                appearance={customization.playerX}
                 onChange={(value) => onChangeName('X', value)}
               />
               {mode === '2p' ? (
                 <PlayerNameField
                   player="O"
                   name={names.O}
+                  appearance={customization.playerO}
                   onChange={(value) => onChangeName('O', value)}
                 />
               ) : (
                 <View style={styles.opponentRow}>
-                  <View style={[styles.nameMark, { borderColor: C.O }]}>
-                    <Mark player="O" size={19} />
+                  <View
+                    style={[
+                      styles.nameMark,
+                      { borderColor: getBarwoodAppearance(customization.boardColor).color },
+                    ]}
+                  >
+                    <Mark
+                      player="O"
+                      size={19}
+                      appearance={getBarwoodAppearance(customization.boardColor)}
+                    />
                   </View>
                   <View>
                     <Text style={styles.fieldLabel}>COMPUTER OPPONENT</Text>
@@ -305,6 +361,43 @@ export function GameSetupFlow({
             )}
             <PrimaryButton
               disabled={!validConfiguration}
+              label="CUSTOMIZE LOOK"
+              onPress={onContinue}
+            />
+          </>
+        )}
+
+        {stage === 'appearance' && (
+          <>
+            <BackButton
+              disabled={avatarBusyPlayer !== null}
+              onPress={onBack}
+            />
+            <CustomizationEditor
+              mode={mode}
+              customization={customization}
+              pendingAvatar={pendingAvatar}
+              notice={customizationNotice}
+              avatarBusy={avatarBusyPlayer !== null}
+              onChangeAppearance={onChangeAppearance}
+              onSelectBoardColor={onSelectBoardColor}
+              onPickAvatar={onPickAvatar}
+              onConfirmAvatar={onConfirmAvatar}
+              onCancelPendingAvatar={onCancelPendingAvatar}
+              onRemoveAvatar={onRemoveAvatar}
+              onReset={onResetCustomization}
+            />
+            {!validCustomization && (
+              <Text style={styles.validation}>
+                Choose supported colors and valid piece content before continuing.
+              </Text>
+            )}
+            <PrimaryButton
+              disabled={
+                !validCustomization ||
+                pendingAvatar !== null ||
+                avatarBusyPlayer !== null
+              }
               label="REVIEW MATCH"
               onPress={onContinue}
             />
@@ -317,7 +410,7 @@ export function GameSetupFlow({
             <View style={styles.heading}>
               <Text style={styles.eyebrow}>MATCH PREVIEW</Text>
               <Text style={styles.title}>Ready to play.</Text>
-              <Text style={styles.subtitle}>Check the sides, then start your match.</Text>
+              <Text style={styles.subtitle}>Check the match, then start playing.</Text>
             </View>
             <View style={styles.previewCard}>
               <View style={styles.previewMode}>
@@ -332,19 +425,23 @@ export function GameSetupFlow({
                 player="X"
                 name={displayName('X')}
                 detail={mode === '2p' ? 'PLAYER 1 · FIRST TURN' : 'YOU · FIRST TURN'}
+                appearance={customization.playerX}
               />
               <PreviewPlayer
                 player="O"
                 name={mode === '2p' ? displayName('O') : 'BARWOOD'}
                 detail={mode === '2p' ? 'PLAYER 2' : 'COMPUTER OPPONENT'}
                 computer={mode === 'barwood'}
+                appearance={mode === 'barwood'
+                  ? getBarwoodAppearance(customization.boardColor)
+                  : customization.playerO}
               />
             </View>
             {!validConfiguration && (
               <Text style={styles.validation}>Finish player details before starting.</Text>
             )}
             <PrimaryButton
-              disabled={!validConfiguration}
+              disabled={!validConfiguration || !validCustomization}
               label="START GAME"
               onPress={onStart}
             />
@@ -360,16 +457,18 @@ function PreviewPlayer({
   name,
   detail,
   computer = false,
+  appearance,
 }: {
   player: Player;
   name: string;
   detail: string;
   computer?: boolean;
+  appearance: PlayerAppearance;
 }) {
   return (
     <View style={styles.previewPlayer}>
-      <View style={[styles.previewMark, { borderColor: C[player] }]}>
-        <Mark player={player} size={25} />
+      <View style={[styles.previewMark, { borderColor: appearance.color }]}>
+        <Mark player={player} size={25} appearance={appearance} />
       </View>
       <View style={styles.previewNameColumn}>
         <Text style={styles.previewName} numberOfLines={1}>{name}</Text>
@@ -380,13 +479,25 @@ function PreviewPlayer({
   );
 }
 
-function BackButton({ onPress }: { onPress: () => void }) {
+function BackButton({
+  onPress,
+  disabled = false,
+}: {
+  onPress: () => void;
+  disabled?: boolean;
+}) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="Go back one setup step"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.backButton,
+        disabled && styles.backDisabled,
+        pressed && !disabled && styles.pressed,
+      ]}
     >
       <Text style={styles.backArrow}>‹</Text>
       <Text style={styles.backLabel}>BACK</Text>
@@ -582,6 +693,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     marginBottom: -16,
+  },
+  backDisabled: {
+    opacity: 0.5,
   },
   backArrow: {
     color: C.mute,

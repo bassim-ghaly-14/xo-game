@@ -1,7 +1,7 @@
 import type { GameMode } from '../game-controller';
 import type { Player } from '../engine';
 
-export type SetupStage = 'mode' | 'players' | 'preview';
+export type SetupStage = 'mode' | 'players' | 'appearance' | 'preview';
 export type PlayerNames = Record<Player, string>;
 
 export function normalizePlayerName(value: string): string {

@@ -13,6 +13,12 @@ import type { Player } from '../engine';
 import { count, isMoving } from '../engine';
 import type { ControllerState } from '../game-controller';
 import { TURN_DURATION_MS } from '../game-controller';
+import {
+  getBarwoodAppearance,
+  getPlayerAppearance,
+  type GameCustomization,
+  type PlayerAppearance,
+} from './appearance-model';
 import { normalizePlayerName, type PlayerNames } from './setup-model';
 import { Mark } from './Mark';
 import { C } from './theme';
@@ -20,6 +26,7 @@ import { C } from './theme';
 interface GameBoardScreenProps {
   state: ControllerState;
   names: PlayerNames;
+  customization: GameCustomization;
   reducedMotion: boolean;
   onCellTap: (index: number) => void;
   onChangeMode: () => void;
@@ -137,6 +144,7 @@ function PressureMeter({
 export function GameBoardScreen({
   state,
   names,
+  customization,
   reducedMotion,
   onCellTap,
   onChangeMode,
@@ -151,6 +159,10 @@ export function GameBoardScreen({
   const over = game.winner !== null || game.draw;
   const playerName = (player: Player) =>
     mode === 'barwood' && player === 'O' ? 'BARWOOD' : normalizePlayerName(names[player]);
+  const appearanceFor = (player: Player): PlayerAppearance =>
+    mode === 'barwood' && player === 'O'
+      ? getBarwoodAppearance(customization.boardColor)
+      : getPlayerAppearance(customization, player);
 
   let status: string;
   if (game.winner !== null) {
@@ -210,10 +222,10 @@ export function GameBoardScreen({
                 key={player}
                 style={[
                   styles.playerCard,
-                  active && { borderColor: C[player] },
+                  active && { borderColor: appearanceFor(player).color },
                 ]}
               >
-                <Mark player={player} size={22} />
+                <Mark player={player} size={22} appearance={appearanceFor(player)} />
                 <View style={styles.playerDetails}>
                   <Text style={styles.playerName} numberOfLines={1}>
                     {playerName(player)}
@@ -241,7 +253,7 @@ export function GameBoardScreen({
           accessibilityLiveRegion="polite"
           style={[
             styles.status,
-            game.winner !== null && { color: C[game.winner] },
+            game.winner !== null && { color: appearanceFor(game.winner).color },
             game.draw && styles.drawStatus,
           ]}
         >
@@ -263,18 +275,25 @@ export function GameBoardScreen({
                 onPress={() => onCellTap(index)}
                 style={({ pressed }) => [
                   styles.cell,
-                  { width: cellSize, height: cellSize },
+                  {
+                    width: cellSize,
+                    height: cellSize,
+                    backgroundColor: customization.boardColor,
+                  },
                   selectedCell && { borderColor: C.ink },
                   winningCell && game.winner !== null && {
-                    borderColor: C[game.winner],
-                    backgroundColor: '#2A376E',
+                    borderColor: appearanceFor(game.winner).color,
                   },
                   pressed && styles.cellPressed,
                 ]}
               >
                 {player !== null && (
                   <Pop pulse={winningCell || selectedCell} reducedMotion={reducedMotion}>
-                    <Mark player={player} size={cellSize * 0.5} />
+                    <Mark
+                      player={player}
+                      size={cellSize * 0.5}
+                      appearance={appearanceFor(player)}
+                    />
                   </Pop>
                 )}
               </Pressable>
