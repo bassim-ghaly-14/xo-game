@@ -10,6 +10,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { GameMode } from '../game-controller';
 import type { Player } from '../engine';
 import {
@@ -204,6 +205,8 @@ export function GameSetupFlow({
   onStart,
 }: GameSetupFlowProps) {
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const availableWidth = width - insets.left - insets.right;
   const reveal = useRef(new Animated.Value(1)).current;
   const validConfiguration = isValidPlayerConfiguration(mode, names);
   const validCustomization = isValidCustomization(customization) &&
@@ -237,13 +240,13 @@ export function GameSetupFlow({
   return (
     <ScrollView
       style={styles.scroll}
-      contentContainerStyle={[styles.scrollContent, { minHeight: Math.max(620, width * 1.25) }]}
+      contentContainerStyle={styles.scrollContent}
       keyboardShouldPersistTaps="handled"
     >
       <Animated.View
         style={[
           styles.content,
-          { width: Math.min(width - 36, 500) },
+          { width: Math.min(Math.max(0, availableWidth - 36), 500) },
           {
             opacity: reveal,
             transform: [{
@@ -538,6 +541,7 @@ const styles = StyleSheet.create({
     backgroundColor: C.bg,
   },
   scrollContent: {
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 18,

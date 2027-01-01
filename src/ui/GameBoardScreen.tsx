@@ -3,12 +3,14 @@ import {
   Animated,
   Easing,
   Pressable,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Player } from '../engine';
 import { count, isMoving } from '../engine';
 import type { ControllerState } from '../game-controller';
@@ -151,7 +153,12 @@ export function GameBoardScreen({
   onRestart,
 }: GameBoardScreenProps) {
   const { width, height } = useWindowDimensions();
-  const boardSize = Math.min(width - 36, height * 0.46, 420);
+  const insets = useSafeAreaInsets();
+  const contentWidth = Math.min(
+    Math.max(0, width - insets.left - insets.right - 36),
+    500,
+  );
+  const boardSize = Math.min(contentWidth, height * 0.6, 420);
   const cellSize = (boardSize - 20) / 3;
   const game = state.game;
   const mode = state.mode;
@@ -182,145 +189,159 @@ export function GameBoardScreen({
   }
 
   return (
-    <View style={styles.screen}>
+    <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="light-content" />
-      <View style={[styles.content, { width: boardSize }]}>
-        <View style={styles.header}>
-          <View style={styles.headerTitle}>
-            <Text style={styles.brand}>
-              <Text style={{ color: C.X }}>X</Text>
-              <Text style={{ color: C.O }}>O</Text>
-            </Text>
-            <Text style={styles.modeLabel}>
-              {mode === '2p' ? 'CLASSIC · 2 PLAYERS' : 'BARWOOD · VS COMPUTER'}
-            </Text>
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={styles.screenContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.content, { width: contentWidth }]}>
+          <View style={styles.header}>
+            <View style={styles.headerTitle}>
+              <Text style={styles.brand}>
+                <Text style={{ color: C.X }}>X</Text>
+                <Text style={{ color: C.O }}>O</Text>
+              </Text>
+              <Text style={styles.modeLabel}>
+                {mode === '2p' ? 'CLASSIC · 2 PLAYERS' : 'BARWOOD · VS COMPUTER'}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Restart match"
+              accessibilityHint="Opens a confirmation before clearing the current match"
+              hitSlop={6}
+              onPress={onRestart}
+              style={({ pressed }) => [styles.restartIcon, pressed && styles.pressed]}
+            >
+              <Text style={styles.restartGlyph}>↻</Text>
+            </Pressable>
           </View>
+
+          <View style={styles.players}>
+            {(['X', 'O'] as const).map((player) => {
+              const active = !over && game.turn === player;
+              const piecesLeft = 3 - count(game.board, player);
+              const detail = over
+                ? game.winner === player ? 'WINNER' : game.draw ? 'MATCH DRAW' : 'FINISHED'
+                : active
+                  ? moving ? 'YOUR MOVE' : 'YOUR TURN'
+                  : 'WAITING';
+
+              return (
+                <View
+                  key={player}
+                  style={[
+                    styles.playerCard,
+                    active && { borderColor: appearanceFor(player).color },
+                  ]}
+                >
+                  <Mark player={player} size={22} appearance={appearanceFor(player)} />
+                  <View style={styles.playerDetails}>
+                    <Text style={styles.playerName} numberOfLines={1}>
+                      {playerName(player)}
+                    </Text>
+                    <Text style={styles.playerDetail}>{detail}</Text>
+                    {mode === '2p' && active && state.turnTimeRemainingMs !== null && (
+                      <PressureMeter
+                        remainingMs={state.turnTimeRemainingMs}
+                        turnRevision={state.turnRevision}
+                        reducedMotion={reducedMotion}
+                      />
+                    )}
+                    {!moving && !over && (
+                      <Text style={styles.piecesLeft}>
+                        {piecesLeft} {piecesLeft === 1 ? 'piece' : 'pieces'} left
+                      </Text>
+                    )}
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[
+              styles.status,
+              game.winner !== null && { color: appearanceFor(game.winner).color },
+              game.draw && styles.drawStatus,
+            ]}
+          >
+            {status}
+          </Text>
+
+          <View style={[styles.board, { width: boardSize, height: boardSize }]}>
+            {game.board.map((player, index) => {
+              const winningCell = game.line?.includes(index) ?? false;
+              const selectedCell = game.selected === index;
+
+              return (
+                <Pressable
+                  key={index}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Row ${Math.floor(index / 3) + 1}, column ${(index % 3) + 1}, ${player ?? 'empty'}`}
+                  accessibilityState={{ selected: selectedCell, disabled: over || state.aiThinking }}
+                  disabled={over || state.aiThinking}
+                  onPress={() => onCellTap(index)}
+                  style={({ pressed }) => [
+                    styles.cell,
+                    {
+                      width: cellSize,
+                      height: cellSize,
+                      backgroundColor: customization.boardColor,
+                    },
+                    selectedCell && { borderColor: C.ink },
+                    winningCell && game.winner !== null && {
+                      borderColor: appearanceFor(game.winner).color,
+                    },
+                    pressed && styles.cellPressed,
+                  ]}
+                >
+                  {player !== null && (
+                    <Pop pulse={winningCell || selectedCell} reducedMotion={reducedMotion}>
+                      <Mark
+                        player={player}
+                        size={cellSize * 0.5}
+                        appearance={appearanceFor(player)}
+                      />
+                    </Pop>
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Restart match"
-            accessibilityHint="Opens a confirmation before clearing the current match"
-            hitSlop={6}
-            onPress={onRestart}
-            style={({ pressed }) => [styles.restartIcon, pressed && styles.pressed]}
+            accessibilityLabel="Return to game setup to change mode"
+            onPress={onChangeMode}
+            style={({ pressed }) => [styles.changeMode, pressed && styles.pressed]}
           >
-            <Text style={styles.restartGlyph}>↻</Text>
+            <Text style={styles.changeModeText}>CHANGE MODE</Text>
           </Pressable>
         </View>
-
-        <View style={styles.players}>
-          {(['X', 'O'] as const).map((player) => {
-            const active = !over && game.turn === player;
-            const piecesLeft = 3 - count(game.board, player);
-            const detail = over
-              ? game.winner === player ? 'WINNER' : game.draw ? 'MATCH DRAW' : 'FINISHED'
-              : active
-                ? moving ? 'YOUR MOVE' : 'YOUR TURN'
-                : 'WAITING';
-
-            return (
-              <View
-                key={player}
-                style={[
-                  styles.playerCard,
-                  active && { borderColor: appearanceFor(player).color },
-                ]}
-              >
-                <Mark player={player} size={22} appearance={appearanceFor(player)} />
-                <View style={styles.playerDetails}>
-                  <Text style={styles.playerName} numberOfLines={1}>
-                    {playerName(player)}
-                  </Text>
-                  <Text style={styles.playerDetail}>{detail}</Text>
-                  {mode === '2p' && active && state.turnTimeRemainingMs !== null && (
-                    <PressureMeter
-                      remainingMs={state.turnTimeRemainingMs}
-                      turnRevision={state.turnRevision}
-                      reducedMotion={reducedMotion}
-                    />
-                  )}
-                  {!moving && !over && (
-                    <Text style={styles.piecesLeft}>
-                      {piecesLeft} {piecesLeft === 1 ? 'piece' : 'pieces'} left
-                    </Text>
-                  )}
-                </View>
-              </View>
-            );
-          })}
-        </View>
-
-        <Text
-          accessibilityLiveRegion="polite"
-          style={[
-            styles.status,
-            game.winner !== null && { color: appearanceFor(game.winner).color },
-            game.draw && styles.drawStatus,
-          ]}
-        >
-          {status}
-        </Text>
-
-        <View style={[styles.board, { width: boardSize, height: boardSize }]}>
-          {game.board.map((player, index) => {
-            const winningCell = game.line?.includes(index) ?? false;
-            const selectedCell = game.selected === index;
-
-            return (
-              <Pressable
-                key={index}
-                accessibilityRole="button"
-                accessibilityLabel={`Row ${Math.floor(index / 3) + 1}, column ${(index % 3) + 1}, ${player ?? 'empty'}`}
-                accessibilityState={{ selected: selectedCell, disabled: over || state.aiThinking }}
-                disabled={over || state.aiThinking}
-                onPress={() => onCellTap(index)}
-                style={({ pressed }) => [
-                  styles.cell,
-                  {
-                    width: cellSize,
-                    height: cellSize,
-                    backgroundColor: customization.boardColor,
-                  },
-                  selectedCell && { borderColor: C.ink },
-                  winningCell && game.winner !== null && {
-                    borderColor: appearanceFor(game.winner).color,
-                  },
-                  pressed && styles.cellPressed,
-                ]}
-              >
-                {player !== null && (
-                  <Pop pulse={winningCell || selectedCell} reducedMotion={reducedMotion}>
-                    <Mark
-                      player={player}
-                      size={cellSize * 0.5}
-                      appearance={appearanceFor(player)}
-                    />
-                  </Pop>
-                )}
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Return to game setup to change mode"
-          onPress={onChangeMode}
-          style={({ pressed }) => [styles.changeMode, pressed && styles.pressed]}
-        >
-          <Text style={styles.changeModeText}>CHANGE MODE</Text>
-        </Pressable>
-      </View>
-    </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: C.bg,
+  },
   screen: {
     flex: 1,
+    backgroundColor: C.bg,
+  },
+  screenContent: {
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: C.bg,
     paddingHorizontal: 18,
+    paddingVertical: 12,
   },
   content: {
     alignItems: 'center',

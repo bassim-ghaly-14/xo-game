@@ -6,6 +6,8 @@ Two Players mode gives each turn 14 seconds; running out of time forfeits that t
 
 On launch, an animated XO intro leads into a four-step setup for mode selection, player names, appearance customization, and match preview. Players can choose piece colors and classic symbols, single-letter marks, or gallery photos, plus a board color. Appearance preferences are saved locally; BARWOOD keeps a controlled O appearance and the game rules and AI remain unchanged. Restarting a match requires confirmation.
 
+The interface supports portrait and landscape layouts, keeps board cells square, and scrolls on short screens so controls remain reachable.
+
 Stack: Expo, React Native, strict TypeScript. Logic: `src/engine.ts`; UI: `App.tsx`; tests: `tests/`.
 
 ## Tech Stack

@@ -3,8 +3,14 @@
     "name": "XO",
     "slug": "xo",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "imageWidth": 200,
+      "resizeMode": "contain",
+      "backgroundColor": "#0C1330"
+    },
     "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true,

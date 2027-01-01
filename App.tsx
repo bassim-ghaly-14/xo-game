@@ -3,11 +3,11 @@ import {
   AccessibilityInfo,
   Platform,
   StatusBar,
-  View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import type { ImagePickerAsset } from 'expo-image-picker';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GameController, type ControllerState, type GameMode } from './src/game-controller';
 import { AnimatedSplash } from './src/ui/AnimatedSplash';
 import { GameBoardScreen } from './src/ui/GameBoardScreen';
@@ -45,6 +45,14 @@ interface PendingAvatar {
 }
 
 export default function App() {
+  return (
+    <SafeAreaProvider>
+      <AppContent />
+    </SafeAreaProvider>
+  );
+}
+
+function AppContent() {
   const [controller] = useState(() => new GameController());
   const [gameState, setGameState] = useState<ControllerState>(() => controller.getState());
   const [stage, setStage] = useState<AppStage>('splash');
@@ -395,7 +403,7 @@ export default function App() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }}>
       <StatusBar barStyle="light-content" />
       <GameSetupFlow
         stage={stage}
@@ -419,7 +427,7 @@ export default function App() {
         onBack={goBackInSetup}
         onStart={startMatch}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 

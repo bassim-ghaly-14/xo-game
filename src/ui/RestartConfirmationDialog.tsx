@@ -5,6 +5,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { C } from './theme';
 
 interface RestartConfirmationDialogProps {
@@ -27,42 +28,44 @@ export function RestartConfirmationDialog({
       transparent
       visible={visible}
     >
-      <View style={styles.overlay}>
-        <Pressable
-          accessibilityLabel="Dismiss restart confirmation"
-          onPress={onCancel}
-          style={StyleSheet.absoluteFill}
-        />
-        <View
-          accessibilityViewIsModal
-          style={styles.dialog}
-        >
-          <View style={styles.dangerMark}>
-            <Text style={styles.dangerGlyph}>!</Text>
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.overlay}>
+          <Pressable
+            accessibilityLabel="Dismiss restart confirmation"
+            onPress={onCancel}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            accessibilityViewIsModal
+            style={styles.dialog}
+          >
+            <View style={styles.dangerMark}>
+              <Text style={styles.dangerGlyph}>!</Text>
+            </View>
+            <Text style={styles.title}>Restart Match?</Text>
+            <Text style={styles.description}>
+              Are you sure you want to restart this match? Your current progress will be lost.
+            </Text>
+            <View style={styles.actions}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={onCancel}
+                style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}
+              >
+                <Text style={styles.cancelText}>CANCEL</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityHint="Resets the current board and starts a new match"
+                onPress={onConfirm}
+                style={({ pressed }) => [styles.restartButton, pressed && styles.pressed]}
+              >
+                <Text style={styles.restartText}>RESTART</Text>
+              </Pressable>
+            </View>
           </View>
-          <Text style={styles.title}>Restart Match?</Text>
-          <Text style={styles.description}>
-            Are you sure you want to restart this match? Your current progress will be lost.
-          </Text>
-          <View style={styles.actions}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={onCancel}
-              style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.cancelText}>CANCEL</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityHint="Resets the current board and starts a new match"
-              onPress={onConfirm}
-              style={({ pressed }) => [styles.restartButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.restartText}>RESTART</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
+        </SafeAreaView>
+      </SafeAreaProvider>
     </Modal>
   );
 }

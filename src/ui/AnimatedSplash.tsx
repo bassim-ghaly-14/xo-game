@@ -6,7 +6,9 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Mark } from './Mark';
 import { C } from './theme';
 
@@ -16,6 +18,8 @@ interface AnimatedSplashProps {
 }
 
 export function AnimatedSplash({ reducedMotion, onFinish }: AnimatedSplashProps) {
+  const { width, height } = useWindowDimensions();
+  const glowSize = Math.min(width * 0.8, height * 0.56, 320);
   const approach = useRef(new Animated.Value(0)).current;
   const emblemScale = useRef(new Animated.Value(0.82)).current;
   const titleReveal = useRef(new Animated.Value(0)).current;
@@ -84,9 +88,15 @@ export function AnimatedSplash({ reducedMotion, onFinish }: AnimatedSplashProps)
   });
 
   return (
-    <View style={styles.screen}>
+    <SafeAreaView style={styles.screen}>
       <StatusBar barStyle="light-content" />
-      <View pointerEvents="none" style={styles.ambientGlow} />
+      <View
+        pointerEvents="none"
+        style={[
+          styles.ambientGlow,
+          { width: glowSize, height: glowSize, borderRadius: glowSize / 2 },
+        ]}
+      />
       <Animated.View
         accessible
         accessibilityLabel="XO"
@@ -117,7 +127,7 @@ export function AnimatedSplash({ reducedMotion, onFinish }: AnimatedSplashProps)
         </Text>
         <Text style={styles.subtitle}>THREE PIECES. ONE LINE.</Text>
       </Animated.View>
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -131,12 +141,8 @@ const styles = StyleSheet.create({
   },
   ambientGlow: {
     position: 'absolute',
-    width: 320,
-    height: 320,
-    borderRadius: 160,
     backgroundColor: '#142553',
     opacity: 0.5,
-    transform: [{ scaleX: 1.2 }],
   },
   emblem: {
     flexDirection: 'row',
