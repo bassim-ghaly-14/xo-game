@@ -23,8 +23,12 @@ export const LINES = [
   [2, 4, 6],
 ] as const;
 
+const BOARD_SIZE = 9;
+const MAX_PIECES = 3;
+const REPETITION_LIMIT = 3;
+
 export const newGame = (): Game => ({
-  board: Array(9).fill(null),
+  board: Array(BOARD_SIZE).fill(null),
   turn: 'X',
   selected: null,
   winner: null,
@@ -37,20 +41,25 @@ export const count = (board: Board, player: Player): number =>
   board.filter((cell) => cell === player).length;
 
 export const isMoving = (board: Board): boolean =>
-  count(board, 'X') === 3 && count(board, 'O') === 3;
+  count(board, 'X') === MAX_PIECES &&
+  count(board, 'O') === MAX_PIECES;
 
 export const winningLine = (
   board: Board,
   player: Player,
 ): readonly number[] | null =>
-  LINES.find((line) => line.every((index) => board[index] === player)) ?? null;
+  LINES.find((line) =>
+    line.every((index) => board[index] === player),
+  ) ?? null;
 
 export type GameAction =
   | { type: 'PLACE'; cell: number }
   | { type: 'MOVE'; source: number; destination: number };
 
 const isValidCell = (index: number): boolean =>
-  Number.isInteger(index) && index >= 0 && index < 9;
+  Number.isInteger(index) &&
+  index >= 0 &&
+  index < BOARD_SIZE;
 
 const opponentOf = (player: Player): Player =>
   player === 'X' ? 'O' : 'X';
@@ -71,7 +80,7 @@ function commit(
 ): Game {
   const line = winningLine(board, game.turn);
 
-  if (line) {
+  if (line !== null) {
     return {
       ...game,
       board,
@@ -83,29 +92,81 @@ function commit(
 
   const turn = opponentOf(game.turn);
 
-  let seen = game.seen;
-  let draw = false;
-
-  if (isMoving(board)) {
-    const key = repetitionKey(board, turn);
-    const occurrences = (seen[key] ?? 0) + 1;
-
-    seen = {
-      ...seen,
-      [key]: occurrences,
+  if (!isMoving(board)) {
+    return {
+      ...game,
+      board,
+      turn,
+      selected,
     };
-
-    draw = occurrences >= 3;
   }
+
+  const key = repetitionKey(board, turn);
+  const occurrences = (game.seen[key] ?? 0) + 1;
 
   return {
     ...game,
     board,
     turn,
-    seen,
-    draw,
     selected,
+    seen: {
+      ...game.seen,
+      [key]: occurrences,
+    },
+    draw: occurrences >= REPETITION_LIMIT,
   };
+}
+
+/**
+ * Handles selecting a piece and moving it to an empty cell.
+ */
+function handleMovementTap(
+  game: Game,
+  board: (Player | null)[],
+  index: number,
+): Game {
+  if (board[index] === game.turn) {
+    return {
+      ...game,
+      selected: game.selected === index ? null : index,
+    };
+  }
+
+  if (board[index] !== null || game.selected === null) {
+    return game;
+  }
+
+  if (
+    !isValidCell(game.selected) ||
+    board[game.selected] !== game.turn
+  ) {
+    return game;
+  }
+
+  board[game.selected] = null;
+  board[index] = game.turn;
+
+  return commit(game, board);
+}
+
+/**
+ * Handles placing a piece during the initial phase.
+ */
+function handlePlacementTap(
+  game: Game,
+  board: (Player | null)[],
+  index: number,
+): Game {
+  if (
+    board[index] !== null ||
+    count(board, game.turn) >= MAX_PIECES
+  ) {
+    return game;
+  }
+
+  board[index] = game.turn;
+
+  return commit(game, board);
 }
 
 /**
@@ -123,41 +184,43 @@ export function tap(game: Game, index: number): Game {
 
   const board = [...game.board];
 
-  if (isMoving(board)) {
-    if (board[index] === game.turn) {
-      return {
-        ...game,
-        selected: game.selected === index ? null : index,
-      };
-    }
+  return isMoving(board)
+    ? handleMovementTap(game, board, index)
+    : handlePlacementTap(game, board, index);
+}
 
-    if (board[index] !== null || game.selected === null) {
-      return game;
-    }
+/**
+ * Validates a placement action.
+ */
+function isValidPlacement(
+  game: Game,
+  cell: number,
+): boolean {
+  return (
+    isValidCell(cell) &&
+    game.board[cell] === null &&
+    count(game.board, game.turn) < MAX_PIECES
+  );
+}
 
-    if (
-      !isValidCell(game.selected) ||
-      board[game.selected] !== game.turn
-    ) {
-      return game;
-    }
+/**
+ * Validates a movement action.
+ */
+function isValidMovement(
+  game: Game,
+  source: number,
+  destination: number,
+): boolean {
+  const { board, turn } = game;
 
-    board[game.selected] = null;
-    board[index] = game.turn;
-
-    return commit(game, board);
-  }
-
-  if (
-    board[index] !== null ||
-    count(board, game.turn) >= 3
-  ) {
-    return game;
-  }
-
-  board[index] = game.turn;
-
-  return commit(game, board);
+  return (
+    isMoving(board) &&
+    isValidCell(source) &&
+    isValidCell(destination) &&
+    source !== destination &&
+    board[source] === turn &&
+    board[destination] === null
+  );
 }
 
 /**
@@ -176,32 +239,68 @@ export function isActionValid(
     return false;
   }
 
-  const board = game.board;
-
   if (action.type === 'PLACE') {
-    const { cell } = action;
-
-    return (
-      isValidCell(cell) &&
-      board[cell] === null &&
-      count(board, game.turn) < 3
-    );
+    return isValidPlacement(game, action.cell);
   }
 
   if (action.type === 'MOVE') {
-    const { source, destination } = action;
-
-    return (
-      isMoving(board) &&
-      isValidCell(source) &&
-      isValidCell(destination) &&
-      source !== destination &&
-      board[source] === game.turn &&
-      board[destination] === null
+    return isValidMovement(
+      game,
+      action.source,
+      action.destination,
     );
   }
 
   return false;
+}
+
+/**
+ * Generates all legal movement actions.
+ * Preserves the original source/destination ordering.
+ */
+function generateMoveActions(
+  board: Board,
+  player: Player,
+): GameAction[] {
+  const actions: GameAction[] = [];
+
+  for (let source = 0; source < BOARD_SIZE; source++) {
+    if (board[source] !== player) continue;
+
+    for (
+      let destination = 0;
+      destination < BOARD_SIZE;
+      destination++
+    ) {
+      if (board[destination] !== null) continue;
+
+      actions.push({
+        type: 'MOVE',
+        source,
+        destination,
+      });
+    }
+  }
+
+  return actions;
+}
+
+/**
+ * Generates all legal placement actions.
+ */
+function generatePlaceActions(board: Board): GameAction[] {
+  const actions: GameAction[] = [];
+
+  for (let cell = 0; cell < BOARD_SIZE; cell++) {
+    if (board[cell] !== null) continue;
+
+    actions.push({
+      type: 'PLACE',
+      cell,
+    });
+  }
+
+  return actions;
 }
 
 /**
@@ -212,37 +311,11 @@ export function generateActions(game: Game): GameAction[] {
     return [];
   }
 
-  const actions: GameAction[] = [];
-  const board = game.board;
+  const { board, turn } = game;
 
-  if (isMoving(board)) {
-    for (let source = 0; source < 9; source++) {
-      if (board[source] !== game.turn) continue;
-
-      for (let destination = 0; destination < 9; destination++) {
-        if (board[destination] !== null) continue;
-
-        actions.push({
-          type: 'MOVE',
-          source,
-          destination,
-        });
-      }
-    }
-
-    return actions;
-  }
-
-  for (let cell = 0; cell < 9; cell++) {
-    if (board[cell] !== null) continue;
-
-    actions.push({
-      type: 'PLACE',
-      cell,
-    });
-  }
-
-  return actions;
+  return isMoving(board)
+    ? generateMoveActions(board, turn)
+    : generatePlaceActions(board);
 }
 
 /**
