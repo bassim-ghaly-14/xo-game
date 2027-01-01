@@ -11,7 +11,11 @@ import {
   isActionValid,
 } from '../src/engine';
 
-import { selectAction } from '../src/ai';
+import {
+  AI_DECISION_BUDGET_MS,
+  getLastDiagnostics,
+  selectAction,
+} from '../src/ai';
 
 // ---------------------------------------------------------------------------
 // Independent reference solver.
@@ -363,4 +367,97 @@ test('reference solver identifies an opponent win as an AI loss', () => {
   assert.equal(game.winner, 'X');
   assert.equal(optimalOutcome(game, 'O'), 'LOSS');
   assert.equal(optimalOutcome(game, 'X'), 'WIN');
+});
+
+test('BARWOOD blocks an immediate opponent win', () => {
+  const game = play(0, 3, 1);
+  assert.equal(game.turn, 'O');
+
+  const action = selectAction(game, 'O');
+
+  expectLegalAction(game, action);
+  assert.deepEqual(action, { type: 'PLACE', cell: 2 });
+});
+
+test('BARWOOD returns a valid fallback when its search deadline is reached', () => {
+  const game = play(0, 2, 4, 7, 6);
+  const action = selectAction(game, 'O', { timeBudgetMs: 50 });
+
+  expectLegalAction(game, action);
+  assert.equal(getLastDiagnostics().budgetExpired, true);
+  assert.ok(getLastDiagnostics().nodes > 0);
+});
+
+test('BARWOOD searches movement positions with repetition history', () => {
+  let game = play(0, 1, 2, 4, 3, 5);
+  const cycle: GameAction[] = [
+    { type: 'MOVE', source: 0, destination: 6 },
+    { type: 'MOVE', source: 1, destination: 7 },
+    { type: 'MOVE', source: 6, destination: 0 },
+    { type: 'MOVE', source: 7, destination: 1 },
+  ];
+
+  for (const action of cycle) game = applyTransition(game, action);
+
+  assert.equal(game.draw, false);
+  assert.ok(Object.keys(game.seen).length > 0);
+
+  const action = selectAction(game, game.turn);
+  expectLegalAction(game, action);
+});
+
+test('BARWOOD performance stays within budget in placement and movement phases', () => {
+  let movementGame = play(0, 1, 2, 4, 3, 5);
+  for (const action of [
+    { type: 'MOVE', source: 0, destination: 7 },
+    { type: 'MOVE', source: 1, destination: 0 },
+    { type: 'MOVE', source: 2, destination: 8 },
+  ] satisfies GameAction[]) {
+    movementGame = applyTransition(movementGame, action);
+  }
+
+  const positions: [string, Game][] = [
+    ['placement', play(0, 2, 4, 7, 6)],
+    ['movement', movementGame],
+  ];
+
+  for (const [phase, game] of positions) {
+    const elapsed: number[] = [];
+    const nodeCounts: number[] = [];
+
+    for (let run = 0; run < 3; run++) {
+      const startedAt = performance.now();
+      const action = selectAction(game, game.turn);
+      elapsed.push(performance.now() - startedAt);
+
+      expectLegalAction(game, action);
+      const diagnostics = getLastDiagnostics();
+      nodeCounts.push(diagnostics.nodes);
+      assert.ok(diagnostics.nodes > 0);
+      assert.ok(diagnostics.elapsedMs <= AI_DECISION_BUDGET_MS + 250);
+    }
+
+    const sorted = [...elapsed].sort((a, b) => a - b);
+    const average = elapsed.reduce((total, value) => total + value, 0) / elapsed.length;
+    const median = sorted[Math.floor(sorted.length / 2)];
+    const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1];
+    const maximum = sorted[sorted.length - 1];
+    const warm = elapsed.slice(1);
+    const warmAverage = warm.reduce((total, value) => total + value, 0) / warm.length;
+    const warmSorted = [...warm].sort((a, b) => a - b);
+    const warmMedian = warmSorted[Math.floor(warmSorted.length / 2)];
+    const warmP95 = warmSorted[Math.ceil(warmSorted.length * 0.95) - 1];
+    const warmMaximum = warmSorted[warmSorted.length - 1];
+    const averageNodes = nodeCounts.reduce((total, value) => total + value, 0) /
+      nodeCounts.length;
+
+    console.info(
+      `BARWOOD ${phase} benchmark ms: first-run=${elapsed[0].toFixed(2)} ` +
+      `repeat avg=${warmAverage.toFixed(2)} median=${warmMedian.toFixed(2)} ` +
+      `p95=${warmP95.toFixed(2)} max=${warmMaximum.toFixed(2)} ` +
+      `(all-run avg=${average.toFixed(2)} median=${median.toFixed(2)} ` +
+      `p95=${p95.toFixed(2)} max=${maximum.toFixed(2)} nodes avg=${averageNodes.toFixed(0)})`,
+    );
+    assert.ok(maximum < 5_000, `${phase} decision exceeded 5 seconds`);
+  }
 });
